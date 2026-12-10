@@ -961,6 +961,7 @@ module.exports = async function handler(req, res) {
                     discountPercent: quote.discountPercent,
                     appliedCode: quote.appliedCode,
                     upsellSelected: quote.upsellSelected,
+                    upsellIncludedFree: Boolean(quote.upsellIncludedFree),
                     upsellAmount: quote.upsellAmount,
                     status: mpRes.status || 'pending',
                     qrCode,

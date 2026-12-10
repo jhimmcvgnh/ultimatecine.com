@@ -1300,6 +1300,14 @@
       display: none;
     }
 
+    .upsell-slot-card.free-included {
+      border-style: solid;
+      border-color: #34d399;
+      background: linear-gradient(145deg, rgba(6, 78, 59, 0.36) 0%, rgba(12, 24, 52, 0.96) 100%);
+      box-shadow: 0 0 22px rgba(52, 211, 153, 0.22);
+      cursor: default;
+    }
+
     .upsell-slot-card.active {
       border-style: solid;
       border-color: #38bdf8;
@@ -1951,7 +1959,7 @@
       el.innerText = msg;
     }
 
-    function renderUpsellSlot(upsell) {
+    function renderUpsellSlot(upsell, isFreeIncluded = false) {
       currentUpsellConfig = upsell && upsell.enabled ? upsell : null;
       const card = document.getElementById('upsellBumpCard');
       if (!card) return;
@@ -1966,9 +1974,39 @@
       const nameEl = document.getElementById('upsellSlotName');
       const priceEl = document.getElementById('upsellSlotPrice');
       const descEl = document.getElementById('upsellSlotDesc');
-      if (badgeEl) badgeEl.innerText = currentUpsellConfig.badge || 'OFERTA OPCIONAL NO PIX';
+      const cb = document.getElementById('upsellCheckbox');
+      if (isFreeIncluded) {
+        card.classList.add('free-included');
+        card.classList.remove('active');
+        if (cb) {
+          cb.checked = true;
+          cb.disabled = true;
+        }
+        if (badgeEl) {
+          badgeEl.innerText = '🎁 BRINDE GRÁTIS COM INDICAÇÃO';
+          badgeEl.style.background = 'rgba(16, 185, 129, 0.22)';
+          badgeEl.style.color = '#6ee7b7';
+        }
+        if (priceEl) {
+          const oldFmt = currentUpsellConfig.formattedAmount || formatBrl(currentUpsellConfig.amount);
+          priceEl.innerHTML = `<span style="text-decoration:line-through;color:#94a3b8;font-weight:500;margin-right:4px;">${oldFmt}</span> <span style="color:#4ade80;">GRÁTIS</span>`;
+        }
+      } else {
+        card.classList.remove('free-included');
+        if (cb) {
+          cb.disabled = false;
+          card.classList.toggle('active', cb.checked);
+        }
+        if (badgeEl) {
+          badgeEl.innerText = currentUpsellConfig.badge || 'OFERTA OPCIONAL NO PIX';
+          badgeEl.style.background = '';
+          badgeEl.style.color = '';
+        }
+        if (priceEl) {
+          priceEl.innerText = `+ ${currentUpsellConfig.formattedAmount || formatBrl(currentUpsellConfig.amount)}`;
+        }
+      }
       if (nameEl) nameEl.innerText = currentUpsellConfig.name || 'Pacote VIP & Extras';
-      if (priceEl) priceEl.innerText = `+ ${currentUpsellConfig.formattedAmount || formatBrl(currentUpsellConfig.amount)}`;
       if (descEl) descEl.innerText = currentUpsellConfig.description || '';
     }
 
@@ -1979,6 +2017,10 @@
       const formattedTotal = quote.formattedTotalAmount || formatBrl(quote.totalAmount || anchorPlanAmount);
       const formattedBase = quote.formattedBaseAmount || formatBrl(quote.baseAmount || anchorPlanAmount);
       const hasDiscount = Boolean(quote.hasDiscount);
+      const upsellIncludedFree = Boolean(quote.upsellIncludedFree);
+      if (currentUpsellConfig) {
+        renderUpsellSlot(currentUpsellConfig, upsellIncludedFree);
+      }
       activeDiscountPercent = Number(quote.discountPercent || 0);
       if (quote.appliedCode && quote.appliedCode !== 'INDICACAO_ATIVA' && quote.appliedCode !== 'DESCONTO_50') {
         activeReferralCode = quote.appliedCode;
@@ -2005,10 +2047,16 @@
       const upsellLbl = document.getElementById('upsellBreakdownLabel');
       const upsellVal = document.getElementById('upsellBreakdownVal');
       if (upsellRow && upsellVal) {
-        if (quote.upsellSelected && Number(quote.upsellAmount || 0) > 0) {
+        if (upsellIncludedFree) {
+          upsellRow.style.display = 'flex';
+          if (upsellLbl) upsellLbl.innerText = `${currentUpsellConfig?.name || 'Extra VIP'} (Brinde Indicação)`;
+          upsellVal.innerText = 'GRÁTIS';
+          upsellVal.style.color = '#4ade80';
+        } else if (quote.upsellSelected && Number(quote.upsellAmount || 0) > 0) {
           upsellRow.style.display = 'flex';
           if (upsellLbl) upsellLbl.innerText = currentUpsellConfig?.name || 'Extra VIP Opcional';
           upsellVal.innerText = `+ ${quote.formattedUpsellAmount || formatBrl(quote.upsellAmount)}`;
+          upsellVal.style.color = '#7dd3fc';
         } else {
           upsellRow.style.display = 'none';
         }
@@ -2094,7 +2142,12 @@
           if (codeInput && data.quote.appliedCode && data.quote.appliedCode !== 'INDICACAO_ATIVA' && data.quote.appliedCode !== 'DESCONTO_50') {
             codeInput.value = data.quote.appliedCode;
           }
-          setReferralFeedback(`✓ Desconto de ${data.quote.discountPercent}% aplicado! Valor do plano: ${data.quote.formattedBaseAmount} (+ VIP liberado).`, true);
+          setReferralFeedback(
+            data.quote?.upsellIncludedFree
+              ? `✓ Desconto de ${data.quote.discountPercent}% aplicado! Plano por ${data.quote.formattedBaseAmount} + VIP e Extra do Checkout GRÁTIS!`
+              : `✓ Desconto de ${data.quote.discountPercent}% aplicado! Valor do plano: ${data.quote.formattedBaseAmount} (+ VIP liberado).`,
+            true
+          );
         } else if (!typedCode) {
           setReferralFeedback('', true);
         }

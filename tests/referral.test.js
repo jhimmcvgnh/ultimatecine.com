@@ -124,15 +124,29 @@ async function runTests() {
     assert.equal(deviceReuse.ok, false);
     assert.equal(deviceReuse.code, 'DEVICE_REFERRAL_ALREADY_USED');
 
-    // 6. Cotação com Order Bump ativo (50 + 19.90 = 69.90) vs desativado (50.00)
-    const quoteWithUpsell = await service.buildCheckoutQuote({
+    // 6. Cotação com Order Bump ativo: SEM indicação cobra +R$ 19,90 (119,90); COM indicação sai GRÁTIS (R$ 50,00)
+    const fullQuoteWithUpsell = await service.buildCheckoutQuote({
+        email: 'semcodigo@gmail.com',
+        upsellSelected: true
+    });
+    assert.equal(fullQuoteWithUpsell.ok, true);
+    assert.equal(fullQuoteWithUpsell.baseAmount, 100);
+    assert.equal(fullQuoteWithUpsell.upsellSelected, true);
+    assert.equal(fullQuoteWithUpsell.upsellIncludedFree, false);
+    assert.equal(fullQuoteWithUpsell.upsellAmount, 19.9);
+    assert.equal(fullQuoteWithUpsell.totalAmount, 119.9);
+
+    const referralQuoteFreeUpsell = await service.buildCheckoutQuote({
         email: 'bob@gmail.com',
         upsellSelected: true
     });
-    assert.equal(quoteWithUpsell.ok, true);
-    assert.equal(quoteWithUpsell.baseAmount, 50);
-    assert.equal(quoteWithUpsell.upsellAmount, 19.9);
-    assert.equal(quoteWithUpsell.totalAmount, 69.9);
+    assert.equal(referralQuoteFreeUpsell.ok, true);
+    assert.equal(referralQuoteFreeUpsell.baseAmount, 50);
+    assert.equal(referralQuoteFreeUpsell.upsellSelected, true);
+    assert.equal(referralQuoteFreeUpsell.upsellIncludedFree, true);
+    assert.equal(referralQuoteFreeUpsell.upsellAmount, 0);
+    assert.equal(referralQuoteFreeUpsell.formattedUpsellAmount, 'GRÁTIS');
+    assert.equal(referralQuoteFreeUpsell.totalAmount, 50);
 
     upsellEnabled = false;
     const quoteUpsellDisabled = await service.buildCheckoutQuote({
@@ -140,6 +154,7 @@ async function runTests() {
         upsellSelected: true
     });
     assert.equal(quoteUpsellDisabled.upsellSelected, false);
+    assert.equal(quoteUpsellDisabled.upsellIncludedFree, false);
     assert.equal(quoteUpsellDisabled.totalAmount, 50);
 
     // 7. Indicação feita apenas pelo site (deferReferrerReward): só recompensa após PIX aprovado
