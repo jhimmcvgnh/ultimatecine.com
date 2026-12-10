@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Cine Ultimate — Checkout Oficial de Acesso</title>
-  <meta name="description" content="Escolha seu plano e libere seu acesso completo ao Cine Ultimate com pagamento único via PIX de R$ 29,00." />
+  <meta name="description" content="Escolha seu plano e libere seu acesso completo ao Cine Ultimate com pagamento único via PIX (R$ 100,00 ou R$ 50,00 com código de indicação)." />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -1200,6 +1200,164 @@
       color: #4ade80;
     }
 
+    /* ─── INDICAÇÃO 50% OFF + SLOT CONFIGURÁVEL (ORDER BUMP) ─── */
+    .plan-referral-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: 8px auto 2px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.36);
+      color: #6ee7b7;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .plan-anchor-strike {
+      display: none;
+      font-size: 13px;
+      color: #94a3b8;
+      text-decoration: line-through;
+      margin-bottom: 2px;
+    }
+
+    .referral-box {
+      background: rgba(15, 23, 54, 0.85);
+      border: 1px solid rgba(99, 122, 220, 0.28);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+
+    .referral-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .referral-row .form-control {
+      flex: 1;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      height: 44px;
+    }
+
+    .btn-apply-code {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+
+    .btn-apply-code:hover:not(:disabled) {
+      filter: brightness(1.1);
+    }
+
+    .btn-apply-code:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .referral-feedback {
+      margin-top: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      font-weight: 600;
+      display: none;
+    }
+
+    .referral-feedback.ok {
+      display: block;
+      color: #4ade80;
+    }
+
+    .referral-feedback.err {
+      display: block;
+      color: #fca5a5;
+    }
+
+    .upsell-slot-card {
+      position: relative;
+      border-radius: 14px;
+      padding: 13px 14px;
+      margin: 14px 0 8px;
+      background: linear-gradient(145deg, rgba(20, 30, 74, 0.94) 0%, rgba(12, 18, 46, 0.98) 100%);
+      border: 1.5px dashed rgba(96, 165, 250, 0.55);
+      cursor: pointer;
+      transition: all 0.22s ease;
+      display: none;
+    }
+
+    .upsell-slot-card.active {
+      border-style: solid;
+      border-color: #38bdf8;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.24);
+      background: linear-gradient(145deg, rgba(23, 39, 92, 0.98) 0%, rgba(14, 24, 62, 0.98) 100%);
+    }
+
+    .upsell-slot-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .upsell-checkbox {
+      width: 20px;
+      height: 20px;
+      margin-top: 2px;
+      accent-color: #38bdf8;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .upsell-slot-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+      margin-bottom: 5px;
+    }
+
+    .upsell-slot-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .upsell-slot-price {
+      color: #38bdf8;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .upsell-slot-desc {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
     .app-return-box {
       background: rgba(31, 61, 255, 0.14);
       border: 1px solid rgba(96, 165, 250, 0.3);
@@ -1273,7 +1431,7 @@
 <body class="theme-plans">
 
   <!-- =========================================================
-       TELA 1: ESCOLHA DE PLANO (R$ 29,00 — Preto + Azul Escuro Sutil)
+       TELA 1: ESCOLHA DE PLANO (Âncora R$ 100,00 / R$ 50,00 com Indicação)
        ========================================================= -->
   <section id="screenPlans" class="screen active" aria-label="Escolha seu plano">
     <div class="plans-shell">
@@ -1328,16 +1486,19 @@
               <h2 class="plan-name">Acesso Completo</h2>
               <p class="plan-tagline">Filmes, Séries, Canais 4K &amp; Sala Cinema 3D</p>
 
+              <p id="planAnchorStrike" class="plan-anchor-strike">De R$ 100,00 por</p>
               <p class="plan-price-row">
                 <span class="plan-currency">R$</span>
-                <span id="planHeroDigits" class="plan-amount-digits" aria-label="29">
-                  <span class="roll-slot"><span class="roll-char">2</span></span>
-                  <span class="roll-slot"><span class="roll-char">9</span></span>
+                <span id="planHeroDigits" class="plan-amount-digits" aria-label="100">
+                  <span class="roll-slot"><span class="roll-char">1</span></span>
+                  <span class="roll-slot"><span class="roll-char">0</span></span>
+                  <span class="roll-slot"><span class="roll-char">0</span></span>
                 </span>
                 <span id="planHeroCents" class="plan-cents">,00</span>
                 <span class="plan-period">/ único</span>
               </p>
-              <p class="plan-billing-note">Pagamento único via PIX • Ativação imediata</p>
+              <p id="planReferralPill" class="plan-referral-pill">🎁 Com código de indicação: 50% OFF (R$ 50,00) + VIP</p>
+              <p class="plan-billing-note">Pagamento único via PIX • Sem mensalidade • Ativação imediata</p>
             </div>
 
             <ul class="plan-features">
@@ -1371,7 +1532,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20 6 9 17l-5-5"/>
               </svg>
-              <span id="btnPickPlanText">Escolher plano • R$ 29,00</span>
+              <span id="btnPickPlanText">Escolher plano • R$ 100,00</span>
             </button>
           </div>
         </li>
@@ -1438,7 +1599,7 @@
           </div>
           <div class="navy-item-info">
             <div class="navy-item-name">Cine Ultimate — Acesso Completo</div>
-            <div class="navy-item-price" id="checkoutItemPrice">R$ 29,00</div>
+            <div class="navy-item-price" id="checkoutItemPrice">R$ 100,00</div>
           </div>
           <div class="navy-item-actions">
             <span class="navy-qty-badge">
@@ -1467,7 +1628,15 @@
           <div class="price-breakdown">
             <div class="price-row">
               <span class="label">Plano Acesso Completo</span>
-              <span class="val" id="planPriceVal">R$ 29,00</span>
+              <span class="val" id="planPriceVal">R$ 100,00</span>
+            </div>
+            <div class="price-row" id="referralDiscountRow" style="display:none;">
+              <span class="label" style="color:#6ee7b7;">Desconto Indicação (50% OFF)</span>
+              <span class="val" id="referralDiscountVal" style="color:#4ade80;">- R$ 50,00</span>
+            </div>
+            <div class="price-row" id="upsellBreakdownRow" style="display:none;">
+              <span class="label" id="upsellBreakdownLabel" style="color:#7dd3fc;">Extra VIP Opcional</span>
+              <span class="val" id="upsellBreakdownVal" style="color:#7dd3fc;">+ R$ 19,90</span>
             </div>
             <div class="price-row">
               <span class="label">Mensalidade</span>
@@ -1484,8 +1653,18 @@
             <div class="alert-important-icon">⚠️</div>
             <div class="alert-important-body">
               <strong>AVISO OBRIGATÓRIO (GMAIL DE ACESSO):</strong>
-              <p>O <strong>mesmo Gmail</strong> informado neste pagamento será a sua chave de acesso exclusiva no aplicativo Cine Ultimate. Após o pagamento PIX de <span id="planPriceAlert">R$ 29,00</span>, a criação de conta só será liberada para este Gmail exato.</p>
+              <p>O <strong>mesmo Gmail</strong> informado neste pagamento será a sua chave de acesso exclusiva no aplicativo Cine Ultimate. Após o pagamento PIX de <span id="planPriceAlert">R$ 100,00</span>, a criação de conta só será liberada para este Gmail exato.</p>
             </div>
+          </div>
+
+          <!-- Código de Indicação (50% OFF) -->
+          <div class="referral-box">
+            <label class="form-label" for="referralCodeInput" style="margin-bottom:6px;">Tem Código de Indicação? (50% OFF &rarr; R$ 50,00 + VIP)</label>
+            <div class="referral-row">
+              <input type="text" id="referralCodeInput" class="form-control" placeholder="Ex: CINE-7K4M9" autocomplete="off" />
+              <button type="button" id="btnApplyReferralCode" class="btn-apply-code" onclick="applyReferralCodeFromInput()">Aplicar</button>
+            </div>
+            <div id="referralFeedback" class="referral-feedback"></div>
           </div>
 
           <!-- Campo 1: Nome -->
@@ -1497,7 +1676,7 @@
           <!-- Campo 2: Gmail -->
           <div class="form-group">
             <label class="form-label" for="clientEmail">Seu Gmail de Acesso ao App <span class="req">*</span></label>
-            <input type="email" id="clientEmail" class="form-control" placeholder="seu-email@gmail.com" required autocomplete="email" />
+            <input type="email" id="clientEmail" class="form-control" placeholder="seu-email@gmail.com" required autocomplete="email" onblur="refreshCheckoutQuote()" />
             <div id="clientEmailHint" class="form-hint" style="color: #fde047; font-weight: 600;">⚠️ Atenção: Certifique-se de digitar o Gmail que você usará no Cine Ultimate.</div>
           </div>
 
@@ -1508,16 +1687,31 @@
             <div class="form-hint">Para envio de comprovante e suporte técnico imediato.</div>
           </div>
 
+          <!-- Slot Configurável de Order Bump / Produto Extra -->
+          <label id="upsellBumpCard" class="upsell-slot-card" for="upsellCheckbox">
+            <div class="upsell-slot-top">
+              <input type="checkbox" id="upsellCheckbox" class="upsell-checkbox" onchange="onUpsellToggle()" />
+              <div style="flex:1;">
+                <span id="upsellSlotBadge" class="upsell-slot-badge">OFERTA OPCIONAL NO PIX</span>
+                <div class="upsell-slot-title-row">
+                  <span id="upsellSlotName">Pacote VIP &amp; Extras Cine Ultimate</span>
+                  <span id="upsellSlotPrice" class="upsell-slot-price">+ R$ 19,90</span>
+                </div>
+                <p id="upsellSlotDesc" class="upsell-slot-desc">Slot extra configurável: desbloqueie produtos extras VIP e benefícios exclusivos na sua conta.</p>
+              </div>
+            </div>
+          </label>
+
           <div class="price-row total-row">
             <span class="label">Total</span>
-            <span class="val" id="planPriceTotal">R$ 29,00</span>
+            <span class="val" id="planPriceTotal">R$ 100,00</span>
           </div>
 
           <button type="submit" id="btnSubmit" class="btn-submit">
             <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 14.5v-3h3l-4-5-4 5h3v3h2z"/>
             </svg>
-            <span id="planPayButtonLabel">Pagar R$ 29,00 via PIX</span>
+            <span id="planPayButtonLabel">Pagar R$ 100,00 via PIX</span>
           </button>
         </form>
 
@@ -1531,7 +1725,7 @@
           </div>
 
           <div class="qr-container">
-            <img id="qrCodeImage" src="" alt="QR Code PIX R$ 29,00" />
+            <img id="qrCodeImage" src="" alt="QR Code PIX R$ 100,00" />
           </div>
 
           <button type="button" class="btn-copy" onclick="copyPixCode()">
@@ -1566,7 +1760,7 @@
           </div>
 
           <h3 class="success-title">Pagamento Confirmado!</h3>
-          <p class="success-subtitle">O seu pagamento de <span id="planPriceSuccess">R$ 29,00</span> foi aprovado pelo Mercado Pago.</p>
+          <p class="success-subtitle">O seu pagamento de <span id="planPriceSuccess">R$ 100,00</span> foi aprovado pelo Mercado Pago.</p>
 
           <div class="success-info-box">
             <div class="success-info-row">
@@ -1637,12 +1831,22 @@
       }
     }
 
+    const prefilledReferralCode = (urlParams.get('code') || urlParams.get('referralCode') || '').trim().toUpperCase();
+    const referralInputEl = document.getElementById('referralCodeInput');
+    if (prefilledReferralCode && referralInputEl) {
+      referralInputEl.value = prefilledReferralCode;
+    }
+
     let activePaymentId = null;
     let activeEmail = '';
     let pollingInterval = null;
     let currentRawPixCode = '';
-    let currentFormattedPrice = 'R$ 29,00';
-    let currentWholeDigits = '29';
+    let anchorPlanAmount = 100.0;
+    let currentFormattedPrice = 'R$ 100,00';
+    let currentWholeDigits = '100';
+    let activeReferralCode = prefilledReferralCode || '';
+    let activeDiscountPercent = 0;
+    let currentUpsellConfig = null;
     const PIX_STATE_STORAGE_KEY = 'cine_active_pix_checkout_v1';
 
     /* ─── Navegação entre Tela 1 (Planos) e Tela 2 (Checkout) ─── */
@@ -1707,7 +1911,7 @@
     function renderRollDigits(wholeStr) {
       const container = document.getElementById('planHeroDigits');
       if (!container) return;
-      const chars = String(wholeStr || '29').split('');
+      const chars = String(wholeStr || '100').split('');
       container.setAttribute('aria-label', chars.join(''));
       container.innerHTML = '';
       chars.forEach((ch, idx) => {
@@ -1728,30 +1932,123 @@
       renderRollDigits(currentWholeDigits);
     }
 
-    /* ─── Sincronização de Preço com /api/health ─── */
+    /* ─── Sincronização de Preço, Indicação e Slot de Upsell ─── */
     function formatBrl(amount) {
       const n = Number(amount);
-      if (!Number.isFinite(n) || n <= 0) return 'R$ 29,00';
+      if (!Number.isFinite(n) || n <= 0) return 'R$ 100,00';
       return 'R$ ' + n.toFixed(2).replace('.', ',');
     }
 
-    function applyPlanPrice(formattedPrice, numericAmount) {
-      if (!formattedPrice) return;
-      currentFormattedPrice = formattedPrice;
-      ['planPriceVal', 'planPriceAlert', 'planPriceSuccess', 'planPriceTotal', 'checkoutItemPrice'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = formattedPrice;
-      });
-      const btnLabel = document.getElementById('planPayButtonLabel');
-      if (btnLabel) btnLabel.innerText = `Pagar ${formattedPrice} via PIX`;
-      const pickLabel = document.getElementById('btnPickPlanText');
-      if (pickLabel) pickLabel.innerText = `Escolher plano • ${formattedPrice}`;
-      const qrImg = document.getElementById('qrCodeImage');
-      if (qrImg) qrImg.alt = `QR Code PIX ${formattedPrice}`;
+    function setReferralFeedback(msg, isOk) {
+      const el = document.getElementById('referralFeedback');
+      if (!el) return;
+      if (!msg) {
+        el.className = 'referral-feedback';
+        el.innerText = '';
+        return;
+      }
+      el.className = isOk ? 'referral-feedback ok' : 'referral-feedback err';
+      el.innerText = msg;
+    }
 
-      const num = Number(numericAmount);
-      if (Number.isFinite(num) && num > 0) {
-        const parts = num.toFixed(2).split('.');
+    function renderUpsellSlot(upsell) {
+      currentUpsellConfig = upsell && upsell.enabled ? upsell : null;
+      const card = document.getElementById('upsellBumpCard');
+      if (!card) return;
+      if (!currentUpsellConfig) {
+        card.style.display = 'none';
+        const cb = document.getElementById('upsellCheckbox');
+        if (cb) cb.checked = false;
+        return;
+      }
+      card.style.display = 'block';
+      const badgeEl = document.getElementById('upsellSlotBadge');
+      const nameEl = document.getElementById('upsellSlotName');
+      const priceEl = document.getElementById('upsellSlotPrice');
+      const descEl = document.getElementById('upsellSlotDesc');
+      if (badgeEl) badgeEl.innerText = currentUpsellConfig.badge || 'OFERTA OPCIONAL NO PIX';
+      if (nameEl) nameEl.innerText = currentUpsellConfig.name || 'Pacote VIP & Extras';
+      if (priceEl) priceEl.innerText = `+ ${currentUpsellConfig.formattedAmount || formatBrl(currentUpsellConfig.amount)}`;
+      if (descEl) descEl.innerText = currentUpsellConfig.description || '';
+    }
+
+    function applyCheckoutBreakdown(quote) {
+      if (!quote) return;
+      anchorPlanAmount = Number(quote.anchorAmount || anchorPlanAmount || 100);
+      const formattedAnchor = quote.formattedAnchorAmount || formatBrl(anchorPlanAmount);
+      const formattedTotal = quote.formattedTotalAmount || formatBrl(quote.totalAmount || anchorPlanAmount);
+      const formattedBase = quote.formattedBaseAmount || formatBrl(quote.baseAmount || anchorPlanAmount);
+      const hasDiscount = Boolean(quote.hasDiscount);
+      activeDiscountPercent = Number(quote.discountPercent || 0);
+      if (quote.appliedCode && quote.appliedCode !== 'INDICACAO_ATIVA' && quote.appliedCode !== 'DESCONTO_50') {
+        activeReferralCode = quote.appliedCode;
+      }
+
+      currentFormattedPrice = formattedTotal;
+
+      const planValEl = document.getElementById('planPriceVal');
+      if (planValEl) planValEl.innerText = formattedAnchor;
+
+      const discountRow = document.getElementById('referralDiscountRow');
+      const discountVal = document.getElementById('referralDiscountVal');
+      if (discountRow && discountVal) {
+        if (hasDiscount) {
+          const diff = Math.max(0, anchorPlanAmount - Number(quote.baseAmount || anchorPlanAmount));
+          discountRow.style.display = 'flex';
+          discountVal.innerText = `- ${formatBrl(diff)}`;
+        } else {
+          discountRow.style.display = 'none';
+        }
+      }
+
+      const upsellRow = document.getElementById('upsellBreakdownRow');
+      const upsellLbl = document.getElementById('upsellBreakdownLabel');
+      const upsellVal = document.getElementById('upsellBreakdownVal');
+      if (upsellRow && upsellVal) {
+        if (quote.upsellSelected && Number(quote.upsellAmount || 0) > 0) {
+          upsellRow.style.display = 'flex';
+          if (upsellLbl) upsellLbl.innerText = currentUpsellConfig?.name || 'Extra VIP Opcional';
+          upsellVal.innerText = `+ ${quote.formattedUpsellAmount || formatBrl(quote.upsellAmount)}`;
+        } else {
+          upsellRow.style.display = 'none';
+        }
+      }
+
+      ['planPriceAlert', 'planPriceSuccess', 'planPriceTotal'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = formattedTotal;
+      });
+      const itemPriceEl = document.getElementById('checkoutItemPrice');
+      if (itemPriceEl) itemPriceEl.innerText = formattedBase;
+
+      const btnLabel = document.getElementById('planPayButtonLabel');
+      if (btnLabel) btnLabel.innerText = `Pagar ${formattedTotal} via PIX`;
+
+      const qrImg = document.getElementById('qrCodeImage');
+      if (qrImg) qrImg.alt = `QR Code PIX ${formattedTotal}`;
+
+      // Tela 1 (Planos) reflete desconto se usuário já veio com código ou desbloqueou 50% OFF no app
+      const heroAmount = Number(quote.baseAmount || anchorPlanAmount);
+      const heroFormatted = formatBrl(heroAmount);
+      const pickLabel = document.getElementById('btnPickPlanText');
+      if (pickLabel) pickLabel.innerText = `Escolher plano • ${heroFormatted}`;
+
+      const strikeEl = document.getElementById('planAnchorStrike');
+      const pillEl = document.getElementById('planReferralPill');
+      if (strikeEl && pillEl) {
+        if (hasDiscount) {
+          strikeEl.innerText = `De ${formattedAnchor} por`;
+          strikeEl.style.display = 'block';
+          pillEl.innerText = `✓ Indicação 50% OFF (${heroFormatted}) + VIP Liberado`;
+        } else {
+          strikeEl.style.display = 'none';
+          const halfFmt = formatBrl(anchorPlanAmount * 0.5);
+          pillEl.innerText = `🎁 Com código de indicação: 50% OFF (${halfFmt}) + VIP`;
+        }
+      }
+
+      if (Number.isFinite(heroAmount) && heroAmount > 0) {
+        const parts = heroAmount.toFixed(2).split('.');
         if (parts[0] !== currentWholeDigits) {
           currentWholeDigits = parts[0];
           renderRollDigits(currentWholeDigits);
@@ -1761,14 +2058,109 @@
       }
     }
 
+    async function refreshCheckoutQuote(explicitCode = null) {
+      const emailInput = document.getElementById('clientEmail');
+      const typedEmail = (isTrialEmailLocked && prefilledEmail)
+        ? prefilledEmail
+        : (emailInput ? emailInput.value.trim().toLowerCase() : prefilledEmail);
+      const codeInput = document.getElementById('referralCodeInput');
+      const typedCode = explicitCode !== null
+        ? explicitCode
+        : (codeInput ? codeInput.value.trim().toUpperCase() : activeReferralCode);
+      const upsellChecked = Boolean(document.getElementById('upsellCheckbox')?.checked);
+
+      try {
+        const res = await fetch('/api/referral/quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: typedEmail || '',
+            referralCode: typedCode || '',
+            upsellSelected: upsellChecked
+          })
+        });
+        const data = await res.json();
+        if (data?.upsell) {
+          renderUpsellSlot(data.upsell);
+        }
+        if (!res.ok || !data?.ok) {
+          if (typedCode && data?.error) {
+            setReferralFeedback(data.error, false);
+          }
+          return false;
+        }
+        applyCheckoutBreakdown(data.quote);
+        if (data.quote?.hasDiscount) {
+          if (codeInput && data.quote.appliedCode && data.quote.appliedCode !== 'INDICACAO_ATIVA' && data.quote.appliedCode !== 'DESCONTO_50') {
+            codeInput.value = data.quote.appliedCode;
+          }
+          setReferralFeedback(`✓ Desconto de ${data.quote.discountPercent}% aplicado! Valor do plano: ${data.quote.formattedBaseAmount} (+ VIP liberado).`, true);
+        } else if (!typedCode) {
+          setReferralFeedback('', true);
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function applyReferralCodeFromInput() {
+      const input = document.getElementById('referralCodeInput');
+      const btn = document.getElementById('btnApplyReferralCode');
+      const code = input ? input.value.trim().toUpperCase() : '';
+      if (!code) {
+        activeReferralCode = '';
+        setReferralFeedback('Digite um código de indicação (ex: CINE-7K4M9).', false);
+        await refreshCheckoutQuote('');
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Validando...';
+      }
+      const ok = await refreshCheckoutQuote(code);
+      if (ok) {
+        activeReferralCode = code;
+        showToast('Desconto de 50% OFF aplicado!');
+      }
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = 'Aplicar';
+      }
+    }
+
+    function onUpsellToggle() {
+      const card = document.getElementById('upsellBumpCard');
+      const cb = document.getElementById('upsellCheckbox');
+      if (card && cb) {
+        card.classList.toggle('active', cb.checked);
+      }
+      refreshCheckoutQuote();
+    }
+
     async function syncLivePlanPrice() {
       try {
         const res = await fetch('/api/health', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        const amount = data?.plan?.amount;
-        if (amount !== undefined && amount !== null) {
-          applyPlanPrice(data?.plan?.formattedAmount || formatBrl(amount), amount);
+        const amount = Number(data?.plan?.amount || 100);
+        if (data?.upsell) {
+          renderUpsellSlot(data.upsell);
+        }
+        applyCheckoutBreakdown({
+          anchorAmount: amount,
+          formattedAnchorAmount: data?.plan?.formattedAmount || formatBrl(amount),
+          baseAmount: amount,
+          formattedBaseAmount: data?.plan?.formattedAmount || formatBrl(amount),
+          discountPercent: 0,
+          hasDiscount: false,
+          upsellSelected: false,
+          upsellAmount: 0,
+          totalAmount: amount,
+          formattedTotalAmount: data?.plan?.formattedAmount || formatBrl(amount)
+        });
+        if (prefilledEmail || prefilledReferralCode) {
+          await refreshCheckoutQuote();
         }
       } catch (e) { }
     }
@@ -1780,6 +2172,7 @@
           sessionId: checkoutSessionId,
           paymentId: payment.paymentId,
           email: payment.email,
+          formattedAmount: payment.formattedAmount || currentFormattedPrice,
           qrCode: payment.qrCode,
           qrCodeBase64: payment.qrCodeBase64 || '',
           savedAt: Date.now()
@@ -1805,6 +2198,11 @@
         activePaymentId = saved.paymentId;
         activeEmail = saved.email;
         currentRawPixCode = saved.qrCode;
+        if (saved.formattedAmount) {
+          currentFormattedPrice = saved.formattedAmount;
+          const successAmt = document.getElementById('planPriceSuccess');
+          if (successAmt) successAmt.innerText = saved.formattedAmount;
+        }
         showScreen('checkout');
         showPixView(saved.email, saved.qrCode, saved.qrCodeBase64 || '');
         startStatusPolling();
@@ -1917,6 +2315,9 @@
       btn.innerHTML = `<span style="display:inline-block; animation:spin 1s linear infinite;">⏳</span> Gerando PIX Seguro...`;
 
       try {
+        const referralCodeInput = document.getElementById('referralCodeInput')?.value?.trim().toUpperCase() || '';
+        const upsellSelected = Boolean(document.getElementById('upsellCheckbox')?.checked);
+
         const res = await fetch('/api/pix/create', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1925,6 +2326,8 @@
             email,
             phone,
             sessionId: checkoutSessionId,
+            ...(referralCodeInput ? { referralCode: referralCodeInput } : {}),
+            upsellSelected,
             ...(isTrialEmailLocked && prefilledEmail ? { lockedTrialEmail: prefilledEmail } : {})
           })
         });
@@ -1933,6 +2336,12 @@
 
         if (!res.ok || !data.ok) {
           throw new Error(data.error || 'Não foi possível gerar a chave PIX no momento.');
+        }
+
+        if (data.payment?.formattedAmount) {
+          currentFormattedPrice = data.payment.formattedAmount;
+          const successAmt = document.getElementById('planPriceSuccess');
+          if (successAmt) successAmt.innerText = data.payment.formattedAmount;
         }
 
         activePaymentId = data.payment.paymentId || data.payment.mpPaymentId;

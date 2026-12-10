@@ -22,45 +22,67 @@ try {
     }
 } catch (e) { }
 
+const { createReferralService, formatBrl, normalizeEmail } = require('../lib/referral');
+
 const MP_BASE_URL = process.env.MP_BASE_URL || 'https://api.mercadopago.com';
 const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN || '';
-const PLAN_ID = process.env.PLAN_ID || 'plano_unico_29';
+const PLAN_ID = process.env.PLAN_ID || 'plano_unico_100';
 const PLAN_NAME = process.env.PLAN_NAME || 'Plano Acesso Completo Cine Ultimate';
-const PLAN_AMOUNT = parseFloat(process.env.PLAN_AMOUNT || '29.00');
-const LEGACY_TEN_CUTOFF_MS = Date.parse('2026-11-15T06:00:00.000Z');
+const PLAN_AMOUNT = parseFloat(process.env.PLAN_AMOUNT || '100.00');
+const REFERRAL_DISCOUNT_PERCENT = Math.min(90, Math.max(10, parseInt(process.env.REFERRAL_DISCOUNT_PERCENT || '50', 10) || 50));
+const DISCOUNTED_PLAN_AMOUNT = Number((PLAN_AMOUNT * (1 - REFERRAL_DISCOUNT_PERCENT / 100)).toFixed(2));
+const STANDARD_MAX_PROFILES = Math.max(1, parseInt(process.env.STANDARD_MAX_PROFILES || '4', 10) || 4);
+const VIP_MAX_PROFILES = Math.max(STANDARD_MAX_PROFILES, parseInt(process.env.VIP_MAX_PROFILES || '8', 10) || 8);
 
-function formatBrl(amount) {
-    const num = Number(amount);
-    return Number.isFinite(num)
-        ? `R$ ${num.toFixed(2).replace('.', ',')}`
-        : 'R$ 29,00';
+function getUpsellConfig() {
+    const enabled = String(process.env.UPSELL_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+    const rawAmount = parseFloat(process.env.UPSELL_AMOUNT || '19.90');
+    const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? Number(rawAmount.toFixed(2)) : 0;
+    return {
+        enabled: enabled && amount > 0,
+        id: String(process.env.UPSELL_ID || 'pack_vip_extra').trim() || 'pack_vip_extra',
+        name: String(process.env.UPSELL_NAME || 'Pacote VIP & Extras Cine Ultimate').trim(),
+        badge: String(process.env.UPSELL_BADGE || 'OFERTA OPCIONAL NO PIX').trim(),
+        description: String(
+            process.env.UPSELL_DESCRIPTION ||
+            'Slot extra configurável: desbloqueie produtos extras VIP e vantagens exclusivas diretamente na sua conta.'
+        ).trim(),
+        amount,
+        formattedAmount: formatBrl(amount, 0)
+    };
 }
 
-function isPaymentAmountValid(amount, createdAtIso = null) {
-    const num = parseFloat(amount || '0');
-    if (num >= (PLAN_AMOUNT - 0.05)) return true;
-    // Proteção de transição: mantém válidos PIX de R$ 10,00 criados antes da mudança para R$ 29,00
-    if (PLAN_AMOUNT > 10.00 && num >= 9.95 && createdAtIso) {
-        const ts = Date.parse(createdAtIso);
-        if (Number.isFinite(ts) && ts < LEGACY_TEN_CUTOFF_MS) {
-            return true;
-        }
-    }
-    return false;
+function getPlanConfig() {
+    return {
+        id: PLAN_ID,
+        name: PLAN_NAME,
+        planAmount: PLAN_AMOUNT,
+        discountedAmount: DISCOUNTED_PLAN_AMOUNT,
+        discountPercent: REFERRAL_DISCOUNT_PERCENT,
+        standardMaxProfiles: STANDARD_MAX_PROFILES,
+        vipMaxProfiles: VIP_MAX_PROFILES,
+        upsell: getUpsellConfig()
+    };
 }
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://ivtpdmkyywoojbqnyusj.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-function normalizeEmail(email) {
-    return String(email || '').trim().toLowerCase();
-}
-
 const TRIAL_PLAN_ID = 'trial_20d';
 const TRIAL_DURATION_DAYS = 20;
 const TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
 const TRIAL_DEVICE_PREFIX = 'trial_dev:';
+
+const referralService = createReferralService({
+    supaRest,
+    getPlanConfig,
+    findDeviceTrialEntitlement
+});
+
+function isPaymentAmountValid(amount, createdAtIso = null, paymentMeta = null) {
+    return referralService.isPaymentAmountValid(amount, createdAtIso, paymentMeta);
+}
 
 function hashDeviceFingerprint(rawDeviceId) {
     const clean = String(rawDeviceId || '').trim();
@@ -203,9 +225,13 @@ function getCachedApprovedEmail(email) {
     return entry;
 }
 
-async function activateApprovedPayment(mpPaymentId, email, knownHasAccount = null, existingEnt = null) {
+async function activateApprovedPayment(mpPaymentId, email, knownHasAccount = null, existingEnt = null, paymentMeta = null) {
     const cleanEmail = normalizeEmail(email);
     markSessionApprovedInMemory(mpPaymentId, cleanEmail, knownHasAccount);
+    const resolvedMeta = paymentMeta || (mpPaymentId ? await referralService.loadPixMetadata(mpPaymentId, null, null) : null);
+    const paidAmount = Number(resolvedMeta?.expectedAmount || 0) >= DISCOUNTED_PLAN_AMOUNT - 0.05
+        ? Number(resolvedMeta.expectedAmount)
+        : PLAN_AMOUNT;
     const now = new Date().toISOString();
     const writes = [];
     if (mpPaymentId) {
@@ -220,7 +246,7 @@ async function activateApprovedPayment(mpPaymentId, email, knownHasAccount = nul
         writes.push(supaRest('user_entitlements?on_conflict=email', 'POST', {
             email: cleanEmail,
             plan_id: PLAN_ID,
-            amount: PLAN_AMOUNT,
+            amount: paidAmount,
             status: 'active',
             ...(mpPaymentId && !preserveDeviceMarker ? { last_mp_payment_id: String(mpPaymentId) } : {}),
             activated_at: now,
@@ -229,6 +255,13 @@ async function activateApprovedPayment(mpPaymentId, email, knownHasAccount = nul
     }
     if (writes.length > 0) {
         await Promise.all(writes);
+    }
+    if (cleanEmail) {
+        await referralService.finalizePaymentBenefits({
+            mpPaymentId,
+            email: cleanEmail,
+            meta: resolvedMeta
+        }).catch(() => null);
     }
 }
 
@@ -247,7 +280,7 @@ async function verifyPaymentEntitlement(email, hintPaymentId = null) {
     // Executa consultas ao Supabase e (se houver paymentId) ao Mercado Pago em PARALELO (1 único RTT)
     const [entRes, payRes, directMpRes] = await Promise.all([
         supaRest(`user_entitlements?select=status,user_id,plan_id,amount,activated_at,created_at,last_mp_payment_id&email=eq.${encodeURIComponent(cleanEmail)}&limit=1`),
-        supaRest(`pix_payments?select=mp_payment_id,email,amount,status,created_at&email=eq.${encodeURIComponent(cleanEmail)}&order=created_at.desc&limit=5`),
+        supaRest(`pix_payments?select=mp_payment_id,email,amount,status,ticket_url,plan_id,created_at&email=eq.${encodeURIComponent(cleanEmail)}&order=created_at.desc&limit=5`),
         directMpIdToCheck
             ? callMercadoPago('GET', `/v1/payments/${encodeURIComponent(directMpIdToCheck)}`).catch(() => null)
             : Promise.resolve(null)
@@ -273,18 +306,21 @@ async function verifyPaymentEntitlement(email, hintPaymentId = null) {
     }
 
     const trialState = evaluateTrialEntitlement(ent);
+    const payments = Array.isArray(payRes?.data) ? payRes.data : [];
 
     try {
         if (directMpRes) {
             const amountReceived = parseFloat(directMpRes?.transaction_amount || '0');
             const mpEmail = normalizeEmail(directMpRes?.metadata?.client_email || directMpRes?.payer?.email);
+            const matchingLocal = payments.find(p => String(p?.mp_payment_id || '') === String(directMpIdToCheck));
+            const meta = await referralService.loadPixMetadata(directMpIdToCheck, matchingLocal, directMpRes);
             if (
                 directMpRes.status === 'approved' &&
-                isPaymentAmountValid(amountReceived, directMpRes.date_created) &&
+                isPaymentAmountValid(amountReceived, directMpRes.date_created, meta) &&
                 (!mpEmail || mpEmail === cleanEmail)
             ) {
                 isActive = true;
-                await activateApprovedPayment(directMpIdToCheck, cleanEmail, hasAccount, ent);
+                await activateApprovedPayment(directMpIdToCheck, cleanEmail, hasAccount, ent, meta);
                 return {
                     isActive: true,
                     isPaid: true,
@@ -299,24 +335,24 @@ async function verifyPaymentEntitlement(email, hintPaymentId = null) {
             }
         }
 
-        const payments = Array.isArray(payRes?.data) ? payRes.data : [];
-        const localApproved = payments.find(
-            p => p && p.status === 'approved' && isPaymentAmountValid(p.amount, p.created_at)
-        );
-        if (localApproved) {
-            isActive = true;
-            await activateApprovedPayment(localApproved.mp_payment_id, cleanEmail, hasAccount, ent);
-            return {
-                isActive: true,
-                isPaid: true,
-                isTrial: false,
-                isTrialExpired: false,
-                trialExpiresAt: null,
-                trialExpiresAtMs: null,
-                trialDaysRemaining: 0,
-                ent,
-                hasAccount
-            };
+        for (const p of payments) {
+            if (!p || p.status !== 'approved') continue;
+            const meta = await referralService.loadPixMetadata(p.mp_payment_id, p, null);
+            if (isPaymentAmountValid(p.amount, p.created_at, meta)) {
+                isActive = true;
+                await activateApprovedPayment(p.mp_payment_id, cleanEmail, hasAccount, ent, meta);
+                return {
+                    isActive: true,
+                    isPaid: true,
+                    isTrial: false,
+                    isTrialExpired: false,
+                    trialExpiresAt: null,
+                    trialExpiresAtMs: null,
+                    trialDaysRemaining: 0,
+                    ent,
+                    hasAccount
+                };
+            }
         }
 
         const mpIds = payments
@@ -327,26 +363,27 @@ async function verifyPaymentEntitlement(email, hintPaymentId = null) {
             const mpResults = await Promise.all(
                 mpIds.map(id => callMercadoPago('GET', `/v1/payments/${encodeURIComponent(id)}`).catch(() => null))
             );
-            const validMp = mpResults.find(mpRes => {
-                if (!mpRes || mpRes.status !== 'approved') return false;
+            for (const mpRes of mpResults) {
+                if (!mpRes || mpRes.status !== 'approved') continue;
                 const amountReceived = parseFloat(mpRes.transaction_amount || '0');
                 const mpEmail = normalizeEmail(mpRes.metadata?.client_email || mpRes.payer?.email);
-                return isPaymentAmountValid(amountReceived, mpRes.date_created) && (!mpEmail || mpEmail === cleanEmail);
-            });
-            if (validMp) {
-                isActive = true;
-                await activateApprovedPayment(String(validMp.id), cleanEmail, hasAccount, ent);
-                return {
-                    isActive: true,
-                    isPaid: true,
-                    isTrial: false,
-                    isTrialExpired: false,
-                    trialExpiresAt: null,
-                    trialExpiresAtMs: null,
-                    trialDaysRemaining: 0,
-                    ent,
-                    hasAccount
-                };
+                const matchingLocal = payments.find(p => String(p?.mp_payment_id || '') === String(mpRes.id));
+                const meta = await referralService.loadPixMetadata(String(mpRes.id), matchingLocal, mpRes);
+                if (isPaymentAmountValid(amountReceived, mpRes.date_created, meta) && (!mpEmail || mpEmail === cleanEmail)) {
+                    isActive = true;
+                    await activateApprovedPayment(String(mpRes.id), cleanEmail, hasAccount, ent, meta);
+                    return {
+                        isActive: true,
+                        isPaid: true,
+                        isTrial: false,
+                        isTrialExpired: false,
+                        trialExpiresAt: null,
+                        trialExpiresAtMs: null,
+                        trialDaysRemaining: 0,
+                        ent,
+                        hasAccount
+                    };
+                }
             }
         } else if (!trialState.isTrialActive) {
             // Último recurso se ainda não houver linha em pix_payments
@@ -355,26 +392,27 @@ async function verifyPaymentEntitlement(email, hintPaymentId = null) {
                 `/v1/payments/search?status=approved&sort=date_created&criteria=desc&limit=15`
             ).catch(() => null);
             const candidates = Array.isArray(searchRes?.results) ? searchRes.results : [];
-            const matched = candidates.find(p => {
-                if (!p || p.status !== 'approved') return false;
+            for (const p of candidates) {
+                if (!p || p.status !== 'approved') continue;
                 const amountReceived = parseFloat(p.transaction_amount || '0');
                 const mpEmail = normalizeEmail(p.metadata?.client_email || p.payer?.email);
-                return isPaymentAmountValid(amountReceived, p.date_created) && mpEmail === cleanEmail;
-            });
-            if (matched) {
-                isActive = true;
-                await activateApprovedPayment(String(matched.id), cleanEmail, hasAccount, ent);
-                return {
-                    isActive: true,
-                    isPaid: true,
-                    isTrial: false,
-                    isTrialExpired: false,
-                    trialExpiresAt: null,
-                    trialExpiresAtMs: null,
-                    trialDaysRemaining: 0,
-                    ent,
-                    hasAccount
-                };
+                if (mpEmail !== cleanEmail) continue;
+                const meta = await referralService.loadPixMetadata(String(p.id), null, p);
+                if (isPaymentAmountValid(amountReceived, p.date_created, meta)) {
+                    isActive = true;
+                    await activateApprovedPayment(String(p.id), cleanEmail, hasAccount, ent, meta);
+                    return {
+                        isActive: true,
+                        isPaid: true,
+                        isTrial: false,
+                        isTrialExpired: false,
+                        trialExpiresAt: null,
+                        trialExpiresAtMs: null,
+                        trialDaysRemaining: 0,
+                        ent,
+                        hasAccount
+                    };
+                }
             }
         }
     } catch (e) { }
@@ -452,7 +490,36 @@ function httpRequest(targetUrl, options = {}, bodyObj = null) {
     });
 }
 
-// ── Cliente Supabase REST (Privilegiado via service_role) ────────────────────
+function formatUserReferralFields(refSummary) {
+    if (!refSummary) {
+        return {
+            referralCode: null,
+            referredByCode: null,
+            referralUsesCount: 0,
+            discountPercent: 0,
+            hasDiscount: false,
+            vipUnlocked: false,
+            upsellUnlocked: false,
+            maxProfiles: STANDARD_MAX_PROFILES,
+            effectiveAmount: PLAN_AMOUNT,
+            formattedEffectiveAmount: formatBrl(PLAN_AMOUNT)
+        };
+    }
+    return {
+        referralCode: refSummary.referralCode || null,
+        referredByCode: refSummary.referredByCode || null,
+        referralUsesCount: Number(refSummary.referralUsesCount || 0),
+        discountPercent: Number(refSummary.discountPercent || 0),
+        hasDiscount: Boolean(refSummary.hasDiscount),
+        vipUnlocked: Boolean(refSummary.vipUnlocked),
+        upsellUnlocked: Boolean(refSummary.upsellUnlocked),
+        maxProfiles: Number(refSummary.maxProfiles || STANDARD_MAX_PROFILES),
+        effectiveAmount: Number(refSummary.effectiveAmount || PLAN_AMOUNT),
+        formattedEffectiveAmount: refSummary.formattedEffectiveAmount || formatBrl(PLAN_AMOUNT)
+    };
+}
+
+// ── Client Supabase REST (Privilegiado via service_role) ────────────────────
 async function supaRest(pathWithQuery, method = 'GET', bodyObj = null, extraHeaders = {}) {
     const target = `${SUPABASE_URL}/rest/v1/${pathWithQuery.replace(/^\//, '')}`;
     const headers = {
@@ -541,6 +608,7 @@ module.exports = async function handler(req, res) {
     try {
         // 1. Health check
         if (pathname === '/api' || pathname === '/api/health') {
+            const upsell = getUpsellConfig();
             return sendJson(res, 200, {
                 status: 'online',
                 app: 'Cine Ultimate Serverless Backend',
@@ -551,8 +619,14 @@ module.exports = async function handler(req, res) {
                     id: PLAN_ID,
                     name: PLAN_NAME,
                     amount: PLAN_AMOUNT,
-                    formattedAmount: formatBrl(PLAN_AMOUNT)
+                    formattedAmount: formatBrl(PLAN_AMOUNT),
+                    discountedAmount: DISCOUNTED_PLAN_AMOUNT,
+                    formattedDiscountedAmount: formatBrl(DISCOUNTED_PLAN_AMOUNT),
+                    discountPercent: REFERRAL_DISCOUNT_PERCENT,
+                    standardMaxProfiles: STANDARD_MAX_PROFILES,
+                    vipMaxProfiles: VIP_MAX_PROFILES
                 },
+                upsell,
                 now: new Date().toISOString()
             });
         }
@@ -605,6 +679,108 @@ module.exports = async function handler(req, res) {
             return sendJson(res, 200, { status: 'online', app: 'Cine Ultimate' });
         }
 
+        // 1.5 PROGRAMA DE INDICAÇÃO (VALIDAR / APLICAR / COTAÇÃO DE CHECKOUT)
+        if (pathname === '/api/referral/validate' && req.method === 'POST') {
+            const body = await getRequestBody(req);
+            const code = String(body.code || body.referralCode || '').trim();
+            const email = normalizeEmail(body.email);
+            const deviceHash = hashDeviceFingerprint(body.deviceId);
+            const result = await referralService.validateReferralCode({ code, email: email || null, deviceHash: deviceHash || null });
+            if (!result.ok) {
+                return sendJson(res, result.status || 400, { ok: false, code: result.code, error: result.error });
+            }
+            return sendJson(res, 200, {
+                ok: true,
+                alreadyApplied: Boolean(result.alreadyApplied),
+                referralCode: result.code,
+                discountPercent: result.discountPercent,
+                baseAmount: result.baseAmount,
+                formattedBaseAmount: result.formattedBaseAmount,
+                effectiveAmount: result.effectiveAmount,
+                formattedEffectiveAmount: result.formattedEffectiveAmount,
+                vipUnlocked: true,
+                message: `Código ${result.code} válido! Desconto de 50% (${result.formattedEffectiveAmount}) + benefícios VIP liberados.`
+            });
+        }
+
+        if (pathname === '/api/referral/apply' && req.method === 'POST') {
+            const body = await getRequestBody(req);
+            const code = String(body.code || body.referralCode || '').trim();
+            let email = normalizeEmail(body.email);
+            const authHeader = req.headers['authorization'] || '';
+            const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+            if (!email && token) {
+                const meRes = await httpRequest(`${SUPABASE_URL}/auth/v1/user`, {
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY,
+                        'Authorization': `Bearer ${token}`
+                    }
+                }).catch(() => null);
+                if (meRes?.status === 200 && meRes.data?.email) {
+                    email = normalizeEmail(meRes.data.email);
+                }
+            }
+            const deviceHash = hashDeviceFingerprint(body.deviceId);
+            if (!email) {
+                return sendJson(res, 400, { ok: false, code: 'EMAIL_REQUIRED', error: 'Informe o Gmail da conta para aplicar o código.' });
+            }
+            if (!deviceHash) {
+                return sendJson(res, 400, { ok: false, code: 'DEVICE_ID_REQUIRED', error: 'Abra e aplique pelo aplicativo para validar seu dispositivo.' });
+            }
+            const result = await referralService.redeemReferralCode({
+                code,
+                referredEmail: email,
+                deviceHash,
+                source: 'app_apply',
+                deferReferrerReward: false
+            });
+            if (!result.ok) {
+                return sendJson(res, result.status || 400, { ok: false, code: result.code, error: result.error });
+            }
+            return sendJson(res, 200, {
+                ok: true,
+                alreadyApplied: Boolean(result.alreadyApplied),
+                code: result.code,
+                referral: result.referral,
+                message: `Código ${result.code} aplicado! Desconto de 50% (${result.referral.formattedEffectiveAmount}) e VIP liberados para você e para quem indicou.`
+            });
+        }
+
+        if (pathname === '/api/referral/quote' && (req.method === 'GET' || req.method === 'POST')) {
+            const body = req.method === 'POST' ? await getRequestBody(req) : {};
+            const email = normalizeEmail(req.method === 'POST' ? body.email : parsedUrl.searchParams.get('email'));
+            const code = String(req.method === 'POST' ? (body.code || body.referralCode || '') : (parsedUrl.searchParams.get('code') || parsedUrl.searchParams.get('referralCode') || '')).trim();
+            const deviceHash = hashDeviceFingerprint(req.method === 'POST' ? body.deviceId : parsedUrl.searchParams.get('deviceId'));
+            const upsellSelected = req.method === 'POST'
+                ? Boolean(body.upsellSelected)
+                : String(parsedUrl.searchParams.get('upsellSelected') || '').toLowerCase() === 'true';
+            const quote = await referralService.buildCheckoutQuote({
+                email: email || null,
+                referralCode: code || null,
+                deviceHash: deviceHash || null,
+                upsellSelected
+            });
+            if (!quote.ok) {
+                return sendJson(res, quote.status || 400, { ok: false, code: quote.code, error: quote.error });
+            }
+            const userReferral = email ? await referralService.ensureUserReferralProfile(email) : null;
+            return sendJson(res, 200, {
+                ok: true,
+                plan: {
+                    id: PLAN_ID,
+                    name: PLAN_NAME,
+                    amount: PLAN_AMOUNT,
+                    formattedAmount: formatBrl(PLAN_AMOUNT),
+                    discountedAmount: DISCOUNTED_PLAN_AMOUNT,
+                    formattedDiscountedAmount: formatBrl(DISCOUNTED_PLAN_AMOUNT),
+                    discountPercent: REFERRAL_DISCOUNT_PERCENT
+                },
+                upsell: getUpsellConfig(),
+                quote,
+                referral: userReferral
+            });
+        }
+
         // 2. CRIAR COBRANÇA PIX (POST /api/pix/create)
         if (pathname === '/api/pix/create' && req.method === 'POST') {
             const body = await getRequestBody(req);
@@ -613,6 +789,9 @@ module.exports = async function handler(req, res) {
             const lockedTrialEmail = normalizeEmail(body.lockedTrialEmail);
             const phone = String(body.phone || '').trim();
             const sessionId = String(body.sessionId || '').trim();
+            const referralCodeInput = String(body.referralCode || body.code || '').trim();
+            const deviceHash = hashDeviceFingerprint(body.deviceId);
+            const upsellSelected = Boolean(body.upsellSelected);
             const phoneDigits = phone.replace(/\D/g, '');
 
             if (name.length < 2) {
@@ -632,6 +811,16 @@ module.exports = async function handler(req, res) {
                 return sendJson(res, 400, { ok: false, error: 'Informe um telefone/WhatsApp válido com DDD.' });
             }
 
+            const quote = await referralService.buildCheckoutQuote({
+                email,
+                referralCode: referralCodeInput || null,
+                deviceHash: deviceHash || null,
+                upsellSelected
+            });
+            if (!quote.ok) {
+                return sendJson(res, quote.status || 400, { ok: false, code: quote.code, error: quote.error });
+            }
+
             const nameParts = name.split(/\s+/);
             const firstName = nameParts[0] || 'Cliente';
             const lastName = nameParts.slice(1).join(' ') || 'CineUltimate';
@@ -641,9 +830,21 @@ module.exports = async function handler(req, res) {
             const isPublicHost = reqHost && !reqHost.includes('localhost') && !reqHost.startsWith('127.0.0.1');
             const notificationUrl = isPublicHost ? `${reqProto}://${reqHost}/api/pix/webhook` : '';
 
+            const paymentMetaPayload = {
+                expectedAmount: quote.totalAmount,
+                anchorAmount: quote.anchorAmount,
+                baseAmount: quote.baseAmount,
+                discountPercent: quote.discountPercent,
+                referralCode: quote.appliedCode || null,
+                pendingReferrerOwner: quote.pendingReferrerOwner || null,
+                upsellSelected: quote.upsellSelected,
+                upsellId: quote.upsellId || null,
+                upsellAmount: quote.upsellAmount
+            };
+
             const mpPayload = {
-                transaction_amount: PLAN_AMOUNT,
-                description: `${PLAN_NAME} - Acesso para ${email}`,
+                transaction_amount: quote.totalAmount,
+                description: `${PLAN_NAME}${quote.hasDiscount ? ' (50% OFF Indicação)' : ''}${quote.upsellSelected ? ' + VIP Extra' : ''} - ${email}`,
                 payment_method_id: 'pix',
                 ...(notificationUrl ? { notification_url: notificationUrl } : {}),
                 ...(sessionId ? { external_reference: sessionId } : {}),
@@ -663,6 +864,13 @@ module.exports = async function handler(req, res) {
                     client_email: email,
                     client_name: name,
                     client_phone: phone,
+                    expected_amount: quote.totalAmount,
+                    discount_percent: quote.discountPercent,
+                    referral_code: quote.appliedCode || '',
+                    pending_referrer_owner: quote.pendingReferrerOwner || '',
+                    upsell_selected: quote.upsellSelected,
+                    upsell_id: quote.upsellId || '',
+                    upsell_amount: quote.upsellAmount,
                     ...(sessionId ? { checkout_session_id: sessionId } : {})
                 }
             };
@@ -674,31 +882,47 @@ module.exports = async function handler(req, res) {
             const ticketUrl = poi.ticket_url || mpRes.transaction_details?.external_resource_url || '';
             const mpPaymentId = String(mpRes.id);
             const now = new Date().toISOString();
-            const sessionTag = sessionId ? `#session=${encodeURIComponent(sessionId)}` : '';
+            const metaToken = referralService.encodeMetaToken(paymentMetaPayload);
+            const fragmentParts = [];
+            if (sessionId) fragmentParts.push(`session=${encodeURIComponent(sessionId)}`);
+            if (metaToken) fragmentParts.push(`refmeta=${metaToken}`);
+            const fragmentStr = fragmentParts.length > 0 ? `#${fragmentParts.join('&')}` : '';
             const storedTicketUrl = ticketUrl
-                ? `${ticketUrl.split('#')[0]}${sessionTag}`
-                : (sessionId ? `https://cine-ultimate.local/${sessionTag}` : '');
+                ? `${ticketUrl.split('#')[0]}${fragmentStr}`
+                : (fragmentStr ? `https://cine-ultimate.local/${fragmentStr}` : '');
 
             rememberCheckoutSession(sessionId, mpPaymentId, email);
 
-            // Salva no Supabase em paralelo (pix_payments + consulta de entitlement existente)
+            const nativeSchema = await referralService.hasNativeSchema();
+            const pixPayload = {
+                mp_payment_id: mpPaymentId,
+                email,
+                payer_name: name,
+                payer_phone: phone,
+                plan_id: PLAN_ID,
+                amount: quote.totalAmount,
+                status: mpRes.status || 'pending',
+                qr_code: qrCode,
+                qr_code_base64: qrCodeBase64,
+                ticket_url: storedTicketUrl,
+                expires_at: mpRes.date_of_expiration || null,
+                created_at: now,
+                updated_at: now,
+                ...(nativeSchema ? {
+                    expected_amount: quote.totalAmount,
+                    discount_percent: quote.discountPercent,
+                    referral_code_applied: quote.appliedCode || null,
+                    upsell_selected: quote.upsellSelected,
+                    upsell_id: quote.upsellId || null,
+                    upsell_amount: quote.upsellAmount
+                } : {})
+            };
+
+            // Salva no Supabase em paralelo (pix_payments + consulta de entitlement existente + meta fallback)
             const [, existingEntRes] = await Promise.all([
-                supaRest('pix_payments?on_conflict=mp_payment_id', 'POST', {
-                    mp_payment_id: mpPaymentId,
-                    email,
-                    payer_name: name,
-                    payer_phone: phone,
-                    plan_id: PLAN_ID,
-                    amount: PLAN_AMOUNT,
-                    status: mpRes.status || 'pending',
-                    qr_code: qrCode,
-                    qr_code_base64: qrCodeBase64,
-                    ticket_url: storedTicketUrl,
-                    expires_at: mpRes.date_of_expiration || null,
-                    created_at: now,
-                    updated_at: now
-                }, { 'Prefer': 'resolution=merge-duplicates' }),
-                supaRest(`user_entitlements?select=status,user_id,plan_id,last_mp_payment_id&email=eq.${encodeURIComponent(email)}&limit=1`)
+                supaRest('pix_payments?on_conflict=mp_payment_id', 'POST', pixPayload, { 'Prefer': 'resolution=merge-duplicates' }),
+                supaRest(`user_entitlements?select=status,user_id,plan_id,last_mp_payment_id&email=eq.${encodeURIComponent(email)}&limit=1`),
+                referralService.savePixMetadata(mpPaymentId, paymentMetaPayload)
             ]);
 
             // Não rebaixa uma assinatura já ativa nem apaga o vínculo de teste grátis enquanto o PIX ainda estiver pendente
@@ -711,11 +935,15 @@ module.exports = async function handler(req, res) {
                     payer_name: name,
                     payer_phone: phone,
                     plan_id: isExistingTrial ? TRIAL_PLAN_ID : PLAN_ID,
-                    amount: isExistingTrial ? 0 : PLAN_AMOUNT,
+                    amount: isExistingTrial ? 0 : quote.totalAmount,
                     status: mpRes.status === 'approved' ? 'active' : 'pending',
                     ...(preserveDeviceMarker ? {} : { last_mp_payment_id: mpPaymentId }),
                     updated_at: now
                 }, { 'Prefer': 'resolution=merge-duplicates' });
+            }
+
+            if (mpRes.status === 'approved') {
+                await referralService.finalizePaymentBenefits({ mpPaymentId, email, meta: paymentMetaPayload });
             }
 
             return sendJson(res, 200, {
@@ -726,7 +954,14 @@ module.exports = async function handler(req, res) {
                     email,
                     name,
                     phone,
-                    amount: PLAN_AMOUNT,
+                    amount: quote.totalAmount,
+                    formattedAmount: quote.formattedTotalAmount,
+                    anchorAmount: quote.anchorAmount,
+                    formattedAnchorAmount: quote.formattedAnchorAmount,
+                    discountPercent: quote.discountPercent,
+                    appliedCode: quote.appliedCode,
+                    upsellSelected: quote.upsellSelected,
+                    upsellAmount: quote.upsellAmount,
                     status: mpRes.status || 'pending',
                     qrCode,
                     qrCodeBase64,
@@ -760,8 +995,8 @@ module.exports = async function handler(req, res) {
 
             // Consulta Supabase (pix_payments + user_entitlements) e Mercado Pago EM PARALELO (1 único RTT)
             const [dbRes, entLookupRes, mpRes] = await Promise.all([
-                supaRest(`pix_payments?select=mp_payment_id,email,amount,status,created_at&mp_payment_id=eq.${encodeURIComponent(paymentId)}&limit=1`).catch(() => ({ data: [] })),
-                supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => ({ data: [] })),
+                supaRest(`pix_payments?select=mp_payment_id,email,amount,status,ticket_url,plan_id,created_at&mp_payment_id=eq.${encodeURIComponent(paymentId)}&limit=1`).catch(() => ({ data: [] })),
+                supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => ({ data: [] })),
                 callMercadoPago('GET', `/v1/payments/${encodeURIComponent(paymentId)}`).catch(() => null)
             ]);
             const localPayment = Array.isArray(dbRes?.data) && dbRes.data[0];
@@ -772,11 +1007,13 @@ module.exports = async function handler(req, res) {
                 return sendJson(res, 403, { ok: false, error: 'Este pagamento PIX pertence a outro Gmail.' });
             }
 
+            const pixMeta = await referralService.loadPixMetadata(paymentId, localPayment, mpRes);
+
             const localApproved = Boolean(
                 localPayment &&
                 normalizeEmail(localPayment.email) === email &&
                 localPayment.status === 'approved' &&
-                isPaymentAmountValid(localPayment.amount, localPayment.created_at)
+                isPaymentAmountValid(localPayment.amount, localPayment.created_at, pixMeta)
             );
 
             const mpEmail = normalizeEmail(mpRes?.metadata?.client_email || mpRes?.payer?.email);
@@ -791,15 +1028,15 @@ module.exports = async function handler(req, res) {
                 mpRes &&
                 emailMatches &&
                 mpRes.status === 'approved' &&
-                isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created)
+                isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created, pixMeta)
             );
 
             const isApproved = localApproved || mpApproved;
             if (isApproved) {
                 if (mpApproved && !localApproved) {
-                    await activateApprovedPayment(paymentId, email, hasAccount);
+                    await activateApprovedPayment(paymentId, email, hasAccount, entRow, pixMeta);
                 } else if (entRow?.status !== 'active') {
-                    await activateApprovedPayment(paymentId, email, hasAccount);
+                    await activateApprovedPayment(paymentId, email, hasAccount, entRow, pixMeta);
                 } else {
                     markSessionApprovedInMemory(paymentId, email, hasAccount);
                 }
@@ -844,18 +1081,19 @@ module.exports = async function handler(req, res) {
                     const [directMp, entRes] = await Promise.all([
                         callMercadoPago('GET', `/v1/payments/${encodeURIComponent(targetPaymentId)}`).catch(() => null),
                         targetEmail
-                            ? supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
+                            ? supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
                             : Promise.resolve(null)
                     ]);
-                    if (directMp && directMp.status === 'approved' && isPaymentAmountValid(directMp.transaction_amount, directMp.date_created)) {
+                    const directMeta = directMp ? await referralService.loadPixMetadata(targetPaymentId, null, directMp) : null;
+                    if (directMp && directMp.status === 'approved' && isPaymentAmountValid(directMp.transaction_amount, directMp.date_created, directMeta)) {
                         const email = normalizeEmail(targetEmail || directMp.metadata?.client_email || directMp.payer?.email);
                         let ent = Array.isArray(entRes?.data) && entRes.data[0];
                         if (!ent && email && email !== targetEmail) {
-                            const entAlt = await supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => null);
+                            const entAlt = await supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => null);
                             ent = Array.isArray(entAlt?.data) && entAlt.data[0];
                         }
                         const hasAccount = Boolean(ent?.user_id);
-                        await activateApprovedPayment(targetPaymentId, email, hasAccount);
+                        await activateApprovedPayment(targetPaymentId, email, hasAccount, ent, directMeta);
                         return sendJson(res, 200, {
                             ok: true,
                             approved: true,
@@ -873,27 +1111,28 @@ module.exports = async function handler(req, res) {
                 }
 
                 // 3) Cold lambda: busca paymentId no Supabase (ticket_url #session=...)
-                const sessFilter = encodeURIComponent(`*#session=${encodeURIComponent(sessionId)}*`);
-                const sessDbRes = await supaRest(`pix_payments?select=mp_payment_id,email,amount,status,created_at&ticket_url=ilike.${sessFilter}&order=created_at.desc&limit=1`).catch(() => null);
+                const sessFilter = encodeURIComponent(`*session=${encodeURIComponent(sessionId)}*`);
+                const sessDbRes = await supaRest(`pix_payments?select=mp_payment_id,email,amount,status,ticket_url,plan_id,created_at&ticket_url=ilike.${sessFilter}&order=created_at.desc&limit=1`).catch(() => null);
                 const localSessionPayment = Array.isArray(sessDbRes?.data) && sessDbRes.data[0];
 
                 if (localSessionPayment?.mp_payment_id) {
                     targetPaymentId = String(localSessionPayment.mp_payment_id);
                     targetEmail = normalizeEmail(localSessionPayment.email);
                     rememberCheckoutSession(sessionId, targetPaymentId, targetEmail);
+                    const localMeta = await referralService.loadPixMetadata(targetPaymentId, localSessionPayment, null);
 
                     // Se webhook já aprovou no Supabase, ativa/retorna em paralelo sem esperar MP
                     if (
                         localSessionPayment.status === 'approved' &&
-                        isPaymentAmountValid(localSessionPayment.amount, localSessionPayment.created_at)
+                        isPaymentAmountValid(localSessionPayment.amount, localSessionPayment.created_at, localMeta)
                     ) {
                         const entRes = targetEmail
-                            ? await supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
+                            ? await supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
                             : null;
                         const ent = Array.isArray(entRes?.data) && entRes.data[0];
                         const hasAccount = Boolean(ent?.user_id);
                         if (targetEmail && ent?.status !== 'active') {
-                            await activateApprovedPayment(targetPaymentId, targetEmail, hasAccount);
+                            await activateApprovedPayment(targetPaymentId, targetEmail, hasAccount, ent, localMeta);
                         } else {
                             markSessionApprovedInMemory(targetPaymentId, targetEmail, hasAccount);
                         }
@@ -910,14 +1149,15 @@ module.exports = async function handler(req, res) {
                     const [directMp, entRes] = await Promise.all([
                         callMercadoPago('GET', `/v1/payments/${encodeURIComponent(targetPaymentId)}`).catch(() => null),
                         targetEmail
-                            ? supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
+                            ? supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(targetEmail)}&limit=1`).catch(() => null)
                             : Promise.resolve(null)
                     ]);
-                    if (directMp && directMp.status === 'approved' && isPaymentAmountValid(directMp.transaction_amount, directMp.date_created)) {
+                    const directMeta = await referralService.loadPixMetadata(targetPaymentId, localSessionPayment, directMp);
+                    if (directMp && directMp.status === 'approved' && isPaymentAmountValid(directMp.transaction_amount, directMp.date_created, directMeta)) {
                         const email = normalizeEmail(targetEmail || directMp.metadata?.client_email || directMp.payer?.email);
                         const ent = Array.isArray(entRes?.data) && entRes.data[0];
                         const hasAccount = Boolean(ent?.user_id);
-                        await activateApprovedPayment(targetPaymentId, email, hasAccount);
+                        await activateApprovedPayment(targetPaymentId, email, hasAccount, ent, directMeta);
                         return sendJson(res, 200, {
                             ok: true,
                             approved: true,
@@ -940,20 +1180,28 @@ module.exports = async function handler(req, res) {
                     `/v1/payments/search?external_reference=${encodeURIComponent(sessionId)}&sort=date_created&criteria=desc&limit=5`
                 );
                 const results = Array.isArray(searchRes?.results) ? searchRes.results : [];
-                const approvedPayment = results.find(
-                    p => p && p.status === 'approved' && isPaymentAmountValid(p.transaction_amount, p.date_created)
-                );
+                let approvedPayment = null;
+                let approvedMeta = null;
+                for (const p of results) {
+                    if (!p || p.status !== 'approved') continue;
+                    const m = await referralService.loadPixMetadata(String(p.id), null, p);
+                    if (isPaymentAmountValid(p.transaction_amount, p.date_created, m)) {
+                        approvedPayment = p;
+                        approvedMeta = m;
+                        break;
+                    }
+                }
 
                 if (approvedPayment) {
                     const email = normalizeEmail(approvedPayment.metadata?.client_email || approvedPayment.payer?.email);
                     const mpPaymentId = String(approvedPayment.id);
                     rememberCheckoutSession(sessionId, mpPaymentId, email, { approved: true });
                     const entRes = email
-                        ? await supaRest(`user_entitlements?select=status,user_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => null)
+                        ? await supaRest(`user_entitlements?select=status,user_id,last_mp_payment_id&email=eq.${encodeURIComponent(email)}&limit=1`).catch(() => null)
                         : null;
                     const ent = Array.isArray(entRes?.data) && entRes.data[0];
                     const hasAccount = Boolean(ent?.user_id);
-                    await activateApprovedPayment(mpPaymentId, email, hasAccount);
+                    await activateApprovedPayment(mpPaymentId, email, hasAccount, ent, approvedMeta);
                     return sendJson(res, 200, {
                         ok: true,
                         approved: true,
@@ -979,9 +1227,10 @@ module.exports = async function handler(req, res) {
                 if (qId) {
                     try {
                         const mpRes = await callMercadoPago('GET', `/v1/payments/${encodeURIComponent(qId)}`);
-                        if (mpRes && mpRes.status === 'approved' && isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created)) {
+                        const meta = mpRes ? await referralService.loadPixMetadata(String(qId), null, mpRes) : null;
+                        if (mpRes && mpRes.status === 'approved' && isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created, meta)) {
                             const email = normalizeEmail(mpRes.metadata?.client_email || mpRes.payer?.email);
-                            await activateApprovedPayment(String(qId), email);
+                            await activateApprovedPayment(String(qId), email, null, null, meta);
                         }
                     } catch (e) { }
                 }
@@ -998,9 +1247,10 @@ module.exports = async function handler(req, res) {
                 if (mpId) {
                     try {
                         const mpRes = await callMercadoPago('GET', `/v1/payments/${encodeURIComponent(mpId)}`);
-                        if (mpRes && mpRes.status === 'approved' && isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created)) {
+                        const meta = mpRes ? await referralService.loadPixMetadata(String(mpId), null, mpRes) : null;
+                        if (mpRes && mpRes.status === 'approved' && isPaymentAmountValid(mpRes.transaction_amount, mpRes.date_created, meta)) {
                             const email = normalizeEmail(mpRes.metadata?.client_email || mpRes.payer?.email);
-                            await activateApprovedPayment(String(mpId), email);
+                            await activateApprovedPayment(String(mpId), email, null, null, meta);
                         }
                     } catch (e) { }
                 }
@@ -1072,11 +1322,15 @@ module.exports = async function handler(req, res) {
                         trialExpiresAtMs: null,
                         trialDaysRemaining: 0,
                         hasAccount: false,
-                        boundTrialEmail: null
+                        boundTrialEmail: null,
+                        ...formatUserReferralFields(null)
                     });
                 }
                 const boundEmail = normalizeEmail(deviceEnt.email);
-                const statusInfo = await verifyPaymentEntitlement(boundEmail, paymentId);
+                const [statusInfo, refSummary] = await Promise.all([
+                    verifyPaymentEntitlement(boundEmail, paymentId),
+                    referralService.ensureUserReferralProfile(boundEmail, { deviceHash })
+                ]);
                 return sendJson(res, 200, {
                     ok: true,
                     email: boundEmail,
@@ -1088,7 +1342,8 @@ module.exports = async function handler(req, res) {
                     trialExpiresAtMs: statusInfo.trialExpiresAtMs || null,
                     trialDaysRemaining: statusInfo.trialDaysRemaining || 0,
                     hasAccount: statusInfo.hasAccount,
-                    boundTrialEmail: boundEmail
+                    boundTrialEmail: boundEmail,
+                    ...formatUserReferralFields(refSummary)
                 });
             }
 
@@ -1101,6 +1356,9 @@ module.exports = async function handler(req, res) {
                 deviceHash ? findDeviceTrialEntitlement(deviceHash) : Promise.resolve(null)
             ]);
             const boundTrialEmail = deviceEnt?.email ? normalizeEmail(deviceEnt.email) : null;
+            const refState = statusInfo.ent || statusInfo.isActive || statusInfo.isTrialExpired
+                ? await referralService.ensureUserReferralProfile(email, { deviceHash: statusInfo.ent ? deviceHash : null, existingEnt: statusInfo.ent })
+                : referralService.toPublicSummary(await referralService.getUserReferralState(email));
 
             return sendJson(res, 200, {
                 ok: true,
@@ -1113,7 +1371,8 @@ module.exports = async function handler(req, res) {
                 trialExpiresAtMs: statusInfo.trialExpiresAtMs || null,
                 trialDaysRemaining: statusInfo.trialDaysRemaining || 0,
                 hasAccount: statusInfo.hasAccount,
-                boundTrialEmail
+                boundTrialEmail,
+                ...formatUserReferralFields(refState)
             });
         }
 
@@ -1125,6 +1384,7 @@ module.exports = async function handler(req, res) {
             const password = String(body.password || '');
             const name = String(body.name || '').trim() || email.split('@')[0];
             const isTrialRequest = Boolean(body.isTrial);
+            const referralCodeInput = String(body.referralCode || body.code || '').trim();
             const deviceHash = hashDeviceFingerprint(body.deviceId);
 
             if (!email || !password || password.length < 6) {
@@ -1147,6 +1407,29 @@ module.exports = async function handler(req, res) {
                 });
             }
 
+            // Se informou código de indicação, valida antes de criar usuário no Auth
+            if (referralCodeInput) {
+                if (!deviceHash) {
+                    return sendJson(res, 400, {
+                        ok: false,
+                        code: 'DEVICE_ID_REQUIRED',
+                        error: 'Reinicie o app para validar o código de indicação no aparelho.'
+                    });
+                }
+                const refValidation = await referralService.validateReferralCode({
+                    code: referralCodeInput,
+                    email,
+                    deviceHash
+                });
+                if (!refValidation.ok) {
+                    return sendJson(res, refValidation.status || 400, {
+                        ok: false,
+                        code: refValidation.code,
+                        error: refValidation.error
+                    });
+                }
+            }
+
             // Consulta status do e-mail e (se for teste grátis ou houver deviceId) o vínculo do aparelho em paralelo
             const [entStatus, deviceEnt] = await Promise.all([
                 verifyPaymentEntitlement(email),
@@ -1154,6 +1437,12 @@ module.exports = async function handler(req, res) {
             ]);
 
             const boundDeviceEmail = deviceEnt?.email ? normalizeEmail(deviceEnt.email) : null;
+            const userPriceHint = formatUserReferralFields(
+                referralService.toPublicSummary(await referralService.getUserReferralState(email, entStatus.ent))
+            );
+            const displayAmountText = userPriceHint.hasDiscount
+                ? `${userPriceHint.formattedEffectiveAmount} (50% OFF)`
+                : formatBrl(PLAN_AMOUNT);
 
             // Proteção Anti-Burla e Anti-Inflação do Banco:
             // Se este dispositivo físico já ativou um teste grátis com OUTRO Gmail, bloqueia antes de criar usuário ou linha no banco!
@@ -1165,7 +1454,7 @@ module.exports = async function handler(req, res) {
                     boundTrialEmail: boundDeviceEmail,
                     isTrialExpired: Boolean(boundTrialState.isTrialExpired && deviceEnt?.status !== 'active'),
                     error: boundTrialState.isTrialExpired && deviceEnt?.status !== 'active'
-                        ? `Este aparelho já utilizou os 20 dias de teste grátis com o Gmail ${boundDeviceEmail}. Para continuar assistindo, realize o pagamento único de ${formatBrl(PLAN_AMOUNT)} usando obrigatoriamente o Gmail ${boundDeviceEmail}.`
+                        ? `Este aparelho já utilizou os 20 dias de teste grátis com o Gmail ${boundDeviceEmail}. Para continuar assistindo, realize o pagamento único usando obrigatoriamente o Gmail ${boundDeviceEmail}.`
                         : `Este aparelho já possui um teste grátis vinculado ao Gmail ${boundDeviceEmail}. Não é permitido criar múltiplas contas no mesmo dispositivo — faça login com ${boundDeviceEmail}.`
                 });
             }
@@ -1177,7 +1466,7 @@ module.exports = async function handler(req, res) {
                     code: 'TRIAL_EXPIRED',
                     boundTrialEmail: email,
                     isTrialExpired: true,
-                    error: `Seu teste grátis de 20 dias para ${email} já expirou! Para liberar o acesso definitivo, realize o pagamento único de ${formatBrl(PLAN_AMOUNT)} no site oficial usando este mesmo Gmail (${email}).`
+                    error: `Seu teste grátis de 20 dias para ${email} já expirou! Para liberar o acesso definitivo, realize o pagamento único de ${displayAmountText} usando este mesmo Gmail (${email}).`
                 });
             }
 
@@ -1187,7 +1476,7 @@ module.exports = async function handler(req, res) {
                     ok: false,
                     code: 'PAYMENT_REQUIRED',
                     ...(boundDeviceEmail ? { boundTrialEmail: boundDeviceEmail } : {}),
-                    error: `Acesso negado: O Gmail ${email} ainda não possui pagamento PIX de ${formatBrl(PLAN_AMOUNT)} aprovado. Por favor, conclua o pagamento primeiro.`
+                    error: `Acesso negado: O Gmail ${email} ainda não possui pagamento PIX de ${displayAmountText} aprovado. Por favor, conclua o pagamento primeiro.`
                 });
             }
 
@@ -1259,6 +1548,17 @@ module.exports = async function handler(req, res) {
                             } catch (e) { }
                         }
                     }
+                    let refSummary = await referralService.ensureUserReferralProfile(email, { deviceHash });
+                    if (referralCodeInput) {
+                        const redeemRes = await referralService.redeemReferralCode({
+                            code: referralCodeInput,
+                            referredEmail: email,
+                            deviceHash,
+                            source: startingNewTrial ? 'trial_register' : 'paid_register',
+                            deferReferrerReward: false
+                        });
+                        if (redeemRes.ok && redeemRes.referral) refSummary = redeemRes.referral;
+                    }
                     const effectiveIsTrial = startingNewTrial || Boolean(entStatus.isTrial && !entStatus.isPaid);
                     const effectiveExpiresIso = startingNewTrial ? newTrialExpiresIso : (entStatus.trialExpiresAt || null);
                     const effectiveExpiresMs = startingNewTrial ? newTrialExpiresMs : (entStatus.trialExpiresAtMs || null);
@@ -1277,7 +1577,8 @@ module.exports = async function handler(req, res) {
                             isTrial: effectiveIsTrial,
                             trialExpiresAt: effectiveExpiresIso,
                             trialExpiresAtMs: effectiveExpiresMs,
-                            trialDaysRemaining: effectiveDaysRemaining
+                            trialDaysRemaining: effectiveDaysRemaining,
+                            ...formatUserReferralFields(refSummary)
                         }
                     });
                 }
@@ -1334,6 +1635,18 @@ module.exports = async function handler(req, res) {
                 }
             }
 
+            let refSummary = await referralService.ensureUserReferralProfile(email, { deviceHash });
+            if (referralCodeInput) {
+                const redeemRes = await referralService.redeemReferralCode({
+                    code: referralCodeInput,
+                    referredEmail: email,
+                    deviceHash,
+                    source: startingNewTrial ? 'trial_register' : 'paid_register',
+                    deferReferrerReward: false
+                });
+                if (redeemRes.ok && redeemRes.referral) refSummary = redeemRes.referral;
+            }
+
             const effectiveIsTrial = startingNewTrial || Boolean(entStatus.isTrial && !entStatus.isPaid);
             const effectiveExpiresIso = startingNewTrial ? newTrialExpiresIso : (entStatus.trialExpiresAt || null);
             const effectiveExpiresMs = startingNewTrial ? newTrialExpiresMs : (entStatus.trialExpiresAtMs || null);
@@ -1353,7 +1666,8 @@ module.exports = async function handler(req, res) {
                     isTrial: effectiveIsTrial,
                     trialExpiresAt: effectiveExpiresIso,
                     trialExpiresAtMs: effectiveExpiresMs,
-                    trialDaysRemaining: effectiveDaysRemaining
+                    trialDaysRemaining: effectiveDaysRemaining,
+                    ...formatUserReferralFields(refSummary)
                 }
             });
         }
@@ -1387,20 +1701,28 @@ module.exports = async function handler(req, res) {
             }
 
             if (!isActive) {
+                const refHint = formatUserReferralFields(
+                    referralService.toPublicSummary(await referralService.getUserReferralState(email, ent))
+                );
+                const priceText = refHint.hasDiscount
+                    ? `${refHint.formattedEffectiveAmount} (50% OFF Indicação)`
+                    : `${formatBrl(PLAN_AMOUNT)} (ou ${formatBrl(DISCOUNTED_PLAN_AMOUNT)} indicando 1 amigo)`;
                 if (isTrialExpired) {
                     return sendJson(res, 402, {
                         ok: false,
                         code: 'TRIAL_EXPIRED',
                         boundTrialEmail: email,
                         isTrialExpired: true,
-                        error: `Seu teste grátis de 20 dias terminou! Para voltar a assistir e consumir conteúdos, realize o pagamento único de ${formatBrl(PLAN_AMOUNT)} no site oficial usando obrigatoriamente o mesmo Gmail do seu teste (${email}).`
+                        ...refHint,
+                        error: `Seu teste grátis de 20 dias terminou! Para voltar a assistir, realize o pagamento único de ${priceText} usando obrigatoriamente o mesmo Gmail (${email}).`
                     });
                 }
                 return sendJson(res, 403, {
                     ok: false,
                     code: 'PAYMENT_EXPIRED_OR_MISSING',
                     ...(boundDeviceEmail ? { boundTrialEmail: boundDeviceEmail } : {}),
-                    error: `Acesso negado: O Gmail ${email} não possui pagamento PIX de ${formatBrl(PLAN_AMOUNT)} aprovado. Realize o pagamento no site oficial.`
+                    ...refHint,
+                    error: `Acesso negado: O Gmail ${email} não possui pagamento PIX de ${priceText} aprovado.`
                 });
             }
 
@@ -1433,6 +1755,8 @@ module.exports = async function handler(req, res) {
                 } catch (e) { }
             }
 
+            const refSummary = await referralService.ensureUserReferralProfile(email, { deviceHash, existingEnt: ent });
+
             return sendJson(res, 200, {
                 ok: true,
                 token: authRes.data.access_token,
@@ -1447,7 +1771,8 @@ module.exports = async function handler(req, res) {
                     isTrial: Boolean(isTrial && !isPaid),
                     trialExpiresAt: trialExpiresAt || null,
                     trialExpiresAtMs: trialExpiresAtMs || null,
-                    trialDaysRemaining: trialDaysRemaining || 0
+                    trialDaysRemaining: trialDaysRemaining || 0,
+                    ...formatUserReferralFields(refSummary)
                 }
             });
         }
@@ -1478,20 +1803,28 @@ module.exports = async function handler(req, res) {
 
             const email = normalizeEmail(refreshRes.data.user.email);
             const { isActive, isPaid, isTrial, isTrialExpired, trialExpiresAt, trialExpiresAtMs, trialDaysRemaining, ent } = await verifyPaymentEntitlement(email);
+            const refSummary = await referralService.ensureUserReferralProfile(email, { existingEnt: ent });
+            const refFields = formatUserReferralFields(refSummary);
+
             if (!isActive) {
+                const priceText = refFields.hasDiscount
+                    ? `${refFields.formattedEffectiveAmount} (50% OFF)`
+                    : `${formatBrl(PLAN_AMOUNT)} (ou ${formatBrl(DISCOUNTED_PLAN_AMOUNT)} indicando 1 amigo)`;
                 if (isTrialExpired) {
                     return sendJson(res, 402, {
                         ok: false,
                         code: 'TRIAL_EXPIRED',
                         boundTrialEmail: email,
                         isTrialExpired: true,
-                        error: `Seu teste grátis de 20 dias terminou! Realize o pagamento de ${formatBrl(PLAN_AMOUNT)} no site oficial usando o mesmo Gmail (${email}).`
+                        ...refFields,
+                        error: `Seu teste grátis de 20 dias terminou! Realize o pagamento de ${priceText} usando o mesmo Gmail (${email}).`
                     });
                 }
                 return sendJson(res, 403, {
                     ok: false,
                     code: 'PAYMENT_EXPIRED_OR_MISSING',
-                    error: `Acesso negado: O Gmail ${email} não possui pagamento PIX de ${formatBrl(PLAN_AMOUNT)} aprovado.`
+                    ...refFields,
+                    error: `Acesso negado: O Gmail ${email} não possui pagamento PIX de ${priceText} aprovado.`
                 });
             }
 
@@ -1509,7 +1842,8 @@ module.exports = async function handler(req, res) {
                     isTrial: Boolean(isTrial && !isPaid),
                     trialExpiresAt: trialExpiresAt || null,
                     trialExpiresAtMs: trialExpiresAtMs || null,
-                    trialDaysRemaining: trialDaysRemaining || 0
+                    trialDaysRemaining: trialDaysRemaining || 0,
+                    ...refFields
                 }
             });
         }
@@ -1535,7 +1869,10 @@ module.exports = async function handler(req, res) {
             }
 
             const email = normalizeEmail(meRes.data.email);
-            const { isActive, isPaid, isTrial, isTrialExpired, trialExpiresAt, trialExpiresAtMs, trialDaysRemaining, ent } = await verifyPaymentEntitlement(email);
+            const [{ isActive, isPaid, isTrial, isTrialExpired, trialExpiresAt, trialExpiresAtMs, trialDaysRemaining, ent }, refSummary] = await Promise.all([
+                verifyPaymentEntitlement(email),
+                referralService.ensureUserReferralProfile(email)
+            ]);
 
             return sendJson(res, 200, {
                 ok: true,
@@ -1549,7 +1886,8 @@ module.exports = async function handler(req, res) {
                     isTrialExpired: Boolean(isTrialExpired),
                     trialExpiresAt: trialExpiresAt || null,
                     trialExpiresAtMs: trialExpiresAtMs || null,
-                    trialDaysRemaining: trialDaysRemaining || 0
+                    trialDaysRemaining: trialDaysRemaining || 0,
+                    ...formatUserReferralFields(refSummary)
                 }
             });
         }
@@ -1574,27 +1912,37 @@ module.exports = async function handler(req, res) {
             }
 
             const email = normalizeEmail(meRes.data.email);
-            const { isActive, isTrialExpired } = await verifyPaymentEntitlement(email);
+            const [{ isActive, isTrialExpired }, refSummary] = await Promise.all([
+                verifyPaymentEntitlement(email),
+                referralService.ensureUserReferralProfile(email)
+            ]);
             if (!isActive) {
                 return sendJson(res, isTrialExpired ? 402 : 403, {
                     ok: false,
                     code: isTrialExpired ? 'TRIAL_EXPIRED' : 'PAYMENT_REQUIRED',
                     boundTrialEmail: isTrialExpired ? email : null,
                     error: isTrialExpired
-                        ? `Seu teste grátis de 20 dias expirou! Realize o pagamento de ${formatBrl(PLAN_AMOUNT)} usando o Gmail ${email}.`
+                        ? `Seu teste grátis de 20 dias expirou! Realize o pagamento de ${refSummary.formattedEffectiveAmount} usando o Gmail ${email}.`
                         : 'Assinatura não ativa para este Gmail.'
                 });
             }
 
+            const existingProfiles = Array.isArray(meRes.data.user_metadata?.cine_profiles)
+                ? meRes.data.user_metadata.cine_profiles
+                : [];
+            const maxAllowed = Math.max(refSummary.maxProfiles || STANDARD_MAX_PROFILES, existingProfiles.length);
+
             if (req.method === 'GET') {
-                const profiles = Array.isArray(meRes.data.user_metadata?.cine_profiles)
-                    ? meRes.data.user_metadata.cine_profiles
-                    : [];
-                return sendJson(res, 200, { ok: true, profiles });
+                return sendJson(res, 200, {
+                    ok: true,
+                    profiles: existingProfiles,
+                    maxProfiles: refSummary.maxProfiles,
+                    vipUnlocked: Boolean(refSummary.vipUnlocked)
+                });
             }
 
             const body = await getRequestBody(req);
-            const rawProfiles = Array.isArray(body.profiles) ? body.profiles.slice(0, 6) : [];
+            const rawProfiles = Array.isArray(body.profiles) ? body.profiles.slice(0, maxAllowed) : [];
             const sanitized = rawProfiles.map((p, idx) => ({
                 profile_index: Number(p.profile_index ?? p.profileIndex ?? (idx + 1)),
                 name: String(p.name || '').trim().slice(0, 40) || `Perfil ${idx + 1}`,
@@ -1623,7 +1971,12 @@ module.exports = async function handler(req, res) {
                 }
             }, { user_metadata: updatedMeta });
 
-            return sendJson(res, 200, { ok: true, profiles: sanitized });
+            return sendJson(res, 200, {
+                ok: true,
+                profiles: sanitized,
+                maxProfiles: refSummary.maxProfiles,
+                vipUnlocked: Boolean(refSummary.vipUnlocked)
+            });
         }
 
         return sendJson(res, 404, { ok: false, error: `Rota não encontrada: ${req.method} ${pathname}` });
